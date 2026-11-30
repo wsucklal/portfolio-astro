@@ -1,23 +1,51 @@
+---
+import '../styles/global.css';
+import LifeBackground from '../components/LifeBackground.astro';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const {
+  title,
+  description = 'Portfolio of projects and experiments.',
+} = Astro.props;
+
+// Works whether or not `base` is set in astro.config.mjs (e.g. '/portfolio-astro')
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
 <!doctype html>
 <html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Astro Basics</title>
-	</head>
-	<body>
-		<slot />
-	</body>
-</html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />
+    <title>{title}</title>
+  </head>
+  <body>
+    <LifeBackground />
 
-<style>
-	html,
-	body {
-		margin: 0;
-		width: 100%;
-		height: 100%;
-	}
-</style>
+    <header class="site-header">
+      <a class="brand" href={`${base}/`}>~/Warren Sucklal</a>
+      <nav>
+        <a href={`${base}/#projects`}>Projects</a>
+        <a href={`${base}/#about`}>About</a>
+        <a href={`${base}/#contact`}>Contact</a>
+      </nav>
+    </header>
+
+    <main>
+      <slot />
+    </main>
+
+    <footer class="site-footer">
+      <span>© {new Date().getFullYear()} Warren Sucklal</span>
+      <span>Background: Conway's Game of Life. Move your mouse or click.</span>
+    </footer>
+  </body>
+</html>

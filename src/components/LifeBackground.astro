@@ -1,0 +1,201 @@
+<!--
+  Conway's Game of Life rendered as soft rounded tiles on a fixed canvas.
+  - Wraps around the edges (torus), so patterns never hit a wall.
+  - Cells fade in and out instead of popping.
+  - Move the mouse to seed life under the cursor; click for a bigger burst.
+  - Reseeds small patches periodically so the board never dies out.
+  - Respects prefers-reduced-motion (renders one static frame).
+  Colors come from --life-rgb in global.css.
+-->
+<canvas id="life-bg" aria-hidden="true"></canvas>
+<div class="life-fade" aria-hidden="true"></div>
+
+<style>
+  #life-bg {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: -2;
+    pointer-events: none;
+  }
+  /* Soft vignette so the tiles quiet down behind the main content */
+  .life-fade {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse 65% 55% at 50% 45%,
+      rgb(var(--bg-rgb) / 0.88) 0%,
+      rgb(var(--bg-rgb) / 0.55) 55%,
+      transparent 100%
+    );
+  }
+</style>
+
+<script>
+  const CELL = 16; // tile pitch in CSS px
+  const GAP = 2; // space between tiles
+  const STEP_MS = 160; // time between generations
+  const MAX_ALPHA = 0.5; // brightest a tile gets
+  const FADE = 0.2; // fade speed per frame (0-1)
+  const SEED_DENSITY = 0.18;
+  const INJECT_EVERY = 24; // generations between random patch injections
+
+  const canvas = document.getElementById('life-bg') as HTMLCanvasElement | null;
+  const ctx = canvas?.getContext('2d') ?? null;
+
+  if (canvas && ctx) {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let cols = 0;
+    let rows = 0;
+    let grid = new Uint8Array(0);
+    let next = new Uint8Array(0);
+    let alpha = new Float32Array(0);
+    let rgb = '99, 102, 241';
+    let generation = 0;
+    let last = 0;
+    let raf = 0;
+
+    function readColor() {
+      const v = getComputedStyle(document.documentElement).getPropertyValue('--life-rgb').trim();
+      if (v) rgb = v;
+      ctx!.fillStyle = `rgb(${rgb})`;
+    }
+
+    function seed(density: number) {
+      for (let i = 0; i < grid.length; i++) grid[i] = Math.random() < density ? 1 : 0;
+    }
+
+    function resize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas!.width = Math.floor(w * dpr);
+      canvas!.height = Math.floor(h * dpr);
+      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cols = Math.ceil(w / CELL);
+      rows = Math.ceil(h / CELL);
+      grid = new Uint8Array(cols * rows);
+      next = new Uint8Array(cols * rows);
+      alpha = new Float32Array(cols * rows);
+      seed(SEED_DENSITY);
+      readColor();
+    }
+
+    function step() {
+      for (let y = 0; y < rows; y++) {
+        const up = ((y - 1 + rows) % rows) * cols;
+        const mid = y * cols;
+        const down = ((y + 1) % rows) * cols;
+        for (let x = 0; x < cols; x++) {
+          const l = (x - 1 + cols) % cols;
+          const r = (x + 1) % cols;
+          const n =
+            grid[up + l] + grid[up + x] + grid[up + r] +
+            grid[mid + l] + grid[mid + r] +
+            grid[down + l] + grid[down + x] + grid[down + r];
+          const alive = grid[mid + x] === 1;
+          next[mid + x] = n === 3 || (alive && n === 2) ? 1 : 0;
+        }
+      }
+      [grid, next] = [next, grid];
+      generation++;
+      if (generation % INJECT_EVERY === 0) {
+        const cx = Math.floor(Math.random() * cols);
+        const cy = Math.floor(Math.random() * rows);
+        burst(cx, cy, 4, 0.4);
+      }
+    }
+
+    // Randomly bring cells to life in a square around (cx, cy)
+    function burst(cx: number, cy: number, radius: number, density: number) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          if (Math.random() < density) {
+            const x = (cx + dx + cols) % cols;
+            const y = (cy + dy + rows) % rows;
+            grid[y * cols + x] = 1;
+          }
+        }
+      }
+    }
+
+    function draw() {
+      ctx!.clearRect(0, 0, canvas!.width, canvas!.height);
+      const size = CELL - GAP;
+      const radius = 4;
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x;
+          alpha[i] += (grid[i] - alpha[i]) * FADE;
+          const a = alpha[i];
+          if (a < 0.03) continue;
+          ctx!.globalAlpha = a * MAX_ALPHA;
+          ctx!.beginPath();
+          if (ctx!.roundRect) ctx!.roundRect(x * CELL, y * CELL, size, size, radius);
+          else ctx!.rect(x * CELL, y * CELL, size, size);
+          ctx!.fill();
+        }
+      }
+      ctx!.globalAlpha = 1;
+    }
+
+    function frame(t: number) {
+      if (t - last >= STEP_MS) {
+        step();
+        last = t;
+      }
+      draw();
+      raf = requestAnimationFrame(frame);
+    }
+
+    function start() {
+      if (!raf) raf = requestAnimationFrame(frame);
+    }
+    function stop() {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+
+    resize();
+
+    if (reduced) {
+      // One settled, static frame
+      for (let i = 0; i < 30; i++) step();
+      alpha.set(grid);
+      draw();
+    } else {
+      start();
+
+      document.addEventListener('visibilitychange', () => (document.hidden ? stop() : start()));
+
+      let resizeTimer = 0;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(resize, 150);
+      });
+
+      // Interaction: listen on window since the canvas ignores pointer events
+      let lastCell = -1;
+      window.addEventListener('pointermove', (e) => {
+        const cx = Math.floor(e.clientX / CELL);
+        const cy = Math.floor(e.clientY / CELL);
+        const id = cy * cols + cx;
+        if (id === lastCell) return;
+        lastCell = id;
+        burst(cx, cy, 1, 0.5);
+      });
+      window.addEventListener('pointerdown', (e) => {
+        burst(Math.floor(e.clientX / CELL), Math.floor(e.clientY / CELL), 3, 0.55);
+      });
+    }
+
+    // Follow light/dark mode changes
+    window
+      .matchMedia('(prefers-color-scheme: dark)')
+      .addEventListener('change', readColor);
+  }
+</script>
